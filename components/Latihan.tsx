@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { containsKatakana } from "@/lib/japanese";
+import { containsKatakana, withRomaji } from "@/lib/japanese";
 import { makeKanaQuestions, makeVocabQuestions } from "@/lib/quizData";
 import type { Question, QuizMode } from "@/lib/quizTypes";
 
@@ -197,7 +197,9 @@ export default function Latihan() {
           : [];
         const answer = typeof item.answer === "string" ? item.answer : "";
         const explanation =
-          typeof item.explanation === "string" ? item.explanation : "";
+          typeof item.explanation === "string"
+            ? withRomaji(item.explanation)
+            : "";
         if (
           text &&
           !containsKatakana(text) &&

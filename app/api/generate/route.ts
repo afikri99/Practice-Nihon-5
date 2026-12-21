@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { containsKatakana } from "@/lib/japanese";
+import { containsKatakana, withRomaji } from "@/lib/japanese";
 import {
   buildExamPartPrompt,
   examPartMeta,
@@ -121,7 +121,9 @@ function normalizeQuestions(
 
     const prompt = typeof raw.prompt === "string" ? raw.prompt.trim() : "";
     const explanation =
-      typeof raw.explanation === "string" ? raw.explanation.trim() : "";
+      typeof raw.explanation === "string"
+        ? withRomaji(raw.explanation.trim())
+        : "";
     out.push({
       text,
       prompt: prompt || "Apa bacaan / arti dari teks berikut?",
@@ -400,6 +402,7 @@ export async function POST(request: NextRequest) {
 Aturan:
 - ${modeRule}
 - Setiap soal punya 4 pilihan jawaban unik berupa string, tepat 1 jawaban benar, dan penjelasan singkat dalam bahasa Indonesia.
+- Dalam penjelasan, tuliskan romaji untuk kata Jepang di dalam tanda kurung, contoh: "Kata ともだち (tomodachi) berarti teman."
 - Gunakan romanisasi Hepburn untuk jawaban romaji.
 - Tampilkan teks Jepang tanpa romaji pada field "text".
 - Jangan memakai katakana atau kanji; tulis semua kata Jepang dalam hiragana. Lewati kata serapan yang biasanya ditulis katakana.

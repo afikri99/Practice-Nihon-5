@@ -67,7 +67,7 @@ export function makeVocabQuestions(count: number): Question[] {
       HIRAGANA_WORDS.filter((w) => w.id !== word.id).map((w) => w.id)
     ),
     answer: word.id,
-    explanation: `${word.jp} (${word.rom}) artinya ${word.id}.`,
+    explanation: `Kata ${word.jp} (${word.rom}) berarti ${word.id}.`,
   }));
 }
 
