@@ -11,11 +11,15 @@ type AiState =
   | { state: "checking" | "off" | "unreachable"; model: null }
   | { state: "ready"; model: string | null };
 
-const MODES: { value: QuizMode; label: string }[] = [
-  { value: "hiragana", label: "Huruf" },
-  { value: "vocab", label: "Kosakata" },
-  { value: "ai", label: "Soal AI" },
-];
+const IS_STATIC_EXPORT = process.env.NEXT_PUBLIC_STATIC === "1";
+
+const MODES = (
+  [
+    { value: "hiragana", label: "Huruf" },
+    { value: "vocab", label: "Kosakata" },
+    { value: "ai", label: "Soal AI" },
+  ] as const
+).filter((item) => !IS_STATIC_EXPORT || item.value !== "ai");
 
 const START_TEXT: Record<QuizMode, string> = {
   hiragana: "Mode huruf: tebak cara membaca huruf hiragana yang muncul.",
@@ -62,6 +66,8 @@ export default function Latihan() {
   const restartBtnRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
+    if (IS_STATIC_EXPORT) return;
+
     let cancelled = false;
     async function checkStatus() {
       try {
@@ -140,6 +146,8 @@ export default function Latihan() {
   }, []);
 
   const startAi = async () => {
+    if (IS_STATIC_EXPORT) return;
+
     const requestId = ++requestIdRef.current;
     setPhase("loading");
     try {
@@ -224,6 +232,10 @@ export default function Latihan() {
   };
   const start = () => {
     if (mode === "ai") {
+      if (IS_STATIC_EXPORT) {
+        startLocal("hiragana");
+        return;
+      }
       void startAi();
       return;
     }
@@ -303,9 +315,11 @@ export default function Latihan() {
               </button>
             ))}
           </div>
-          <span id="ai-status" aria-live="polite">
-            {aiStatusText}
-          </span>
+          {!IS_STATIC_EXPORT && (
+            <span id="ai-status" aria-live="polite">
+              {aiStatusText}
+            </span>
+          )}
         </div>
 
         {phase === "idle" && (
@@ -435,12 +449,14 @@ export default function Latihan() {
           </div>
         )}
       </div>
-      <p className="note">
-        Mode <strong>Soal AI</strong> memakai konfigurasi di file{" "}
-        <code>.env</code> (link API, secret key, model) melalui route{" "}
-        <code>/api/generate</code>. Jika AI belum dikonfigurasi atau gagal, kamu
-        tetap bisa memakai kuis lokal.
-      </p>
+      {!IS_STATIC_EXPORT && (
+        <p className="note">
+          Mode <strong>Soal AI</strong> memakai konfigurasi di file{" "}
+          <code>.env</code> (link API, secret key, model) melalui route{" "}
+          <code>/api/generate</code>. Jika AI belum dikonfigurasi atau gagal,
+          kamu tetap bisa memakai kuis lokal.
+        </p>
+      )}
     </section>
   );
 }

@@ -49,6 +49,20 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+function extractContent(value: unknown): string {
+  if (typeof value === "string") return value;
+  if (Array.isArray(value)) {
+    let out = "";
+    for (const part of value) {
+      if (isRecord(part) && typeof part.text === "string") {
+        out += part.text;
+      }
+    }
+    return out;
+  }
+  return "";
+}
+
 function extractJson(text: string): Record<string, unknown> | null {
   const cleaned = text
     .trim()
@@ -196,6 +210,8 @@ Nilai "answer" harus sama persis dengan salah satu string di "options".`;
       { role: "user", content: userPrompt },
     ],
     temperature: 0.8,
+    // Model reasoning memakai token untuk reasoning_content sebelum final content.
+    max_tokens: 4096,
   };
 
   const controller = new AbortController();
@@ -253,18 +269,20 @@ Nilai "answer" harus sama persis dengan salah satu string di "options".`;
   }
 
   let content = "";
+  let finishReason = "";
   if (isRecord(data) && Array.isArray(data.choices)) {
     const first = data.choices[0];
-    if (
-      isRecord(first) &&
-      isRecord(first.message) &&
-      typeof first.message.content === "string"
-    ) {
-      content = first.message.content;
+    if (isRecord(first)) {
+      if (typeof first.finish_reason === "string") finishReason = first.finish_reason;
+      if (isRecord(first.message)) content = extractContent(first.message.content);
     }
   }
   if (!content.trim()) {
-    return json({ ok: false, error: "Respons API AI tidak berisi soal." }, 502);
+    const error =
+      finishReason === "length"
+        ? "Model kehabisan token sebelum menghasilkan soal (reasoning). Coba model non-reasoning atau naikkan batas token."
+        : "Respons API AI tidak berisi soal.";
+    return json({ ok: false, error }, 502);
   }
 
   const decoded = extractJson(content);

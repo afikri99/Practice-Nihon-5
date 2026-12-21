@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { pickActiveSection } from "@/lib/scrollSpy";
 
@@ -98,14 +99,14 @@ export default function Sidebar() {
           <span>Cheat sheet &amp; latihan N5</span>
         </div>
         {LINKS.map((link) => (
-          <a
+          <Link
             key={link.href}
             href={link.href}
             className={active === link.href ? "active" : undefined}
             onClick={() => setOpen(false)}
           >
             {link.label}
-          </a>
+          </Link>
         ))}
       </nav>
     </>
