@@ -1,3 +1,4 @@
+import ContohUjian from "@/components/ContohUjian";
 import KanaGrid from "@/components/KanaGrid";
 import Latihan from "@/components/Latihan";
 import Sidebar from "@/components/Sidebar";
@@ -254,6 +255,7 @@ export default function Home() {
         </section>
 
         <Latihan />
+        <ContohUjian />
       </main>
     </>
   );

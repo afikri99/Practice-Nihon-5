@@ -18,6 +18,7 @@ const LINKS = [
   { href: "#benda", label: "Kosakata kata benda" },
   { href: "#verbsering", label: "Kata kerja sering muncul" },
   { href: "#latihan", label: "Latihan" },
+  { href: "#ujian", label: "Contoh Ujian N5" },
 ];
 
 export default function Sidebar() {

@@ -1,5 +1,13 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { containsKatakana } from "@/lib/japanese";
+import {
+  buildExamPartPrompt,
+  examPartMeta,
+  normalizeChoicePart,
+  normalizeDPart,
+  normalizeEssayPart,
+} from "@/lib/examAi";
+import type { ExamChoicePart } from "@/lib/examTypes";
 
 export const runtime = "nodejs";
 
@@ -126,6 +134,202 @@ function normalizeQuestions(
   return out;
 }
 
+function errorDetail(error: unknown): string {
+  if (!(error instanceof Error)) return "tidak diketahui";
+  const cause = (error as { cause?: unknown }).cause;
+  const causeMessage =
+    cause instanceof Error && cause.message ? ` (${cause.message})` : "";
+  return `${error.message}${causeMessage}`;
+}
+
+async function requestAiCompletion(
+  config: { url: string; key: string; model: string },
+  payload: Record<string, unknown>,
+  timeoutMs: number
+): Promise<string> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  let upstream: Response | null = null;
+  let fetchError: unknown = null;
+  try {
+    upstream = await fetch(config.url, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${config.key}`,
+      },
+      body: JSON.stringify(payload),
+      signal: controller.signal,
+    });
+  } catch (error) {
+    fetchError = error;
+  } finally {
+    clearTimeout(timer);
+  }
+  if (!upstream) {
+    throw new Error(`Gagal menghubungi API AI: ${errorDetail(fetchError)}`);
+  }
+  const responseText = await upstream.text();
+  if (!upstream.ok) {
+    if (upstream.status === 404) {
+      throw new Error(
+        "Model AI tidak tersedia di provider (404). Periksa nilai AI_MODEL di .env terhadap daftar model provider."
+      );
+    }
+    if (upstream.status === 429) {
+      throw new Error(
+        "Batas permintaan AI tercapai (429). Tunggu beberapa detik lalu coba lagi."
+      );
+    }
+    let message = "";
+    try {
+      const parsed: unknown = JSON.parse(responseText);
+      if (isRecord(parsed)) {
+        const err = parsed.error;
+        if (isRecord(err) && typeof err.message === "string") message = err.message;
+        else if (typeof parsed.message === "string") message = parsed.message;
+      }
+    } catch {
+      // abaikan respons error non-JSON
+    }
+    throw new Error(
+      `API AI mengembalikan status ${upstream.status}${message ? `: ${message}` : "."}`
+    );
+  }
+  let data: unknown = null;
+  try {
+    data = JSON.parse(responseText);
+  } catch {
+    data = null;
+  }
+  let content = "";
+  let finishReason = "";
+  if (isRecord(data) && Array.isArray(data.choices)) {
+    const first = data.choices[0];
+    if (isRecord(first)) {
+      if (typeof first.finish_reason === "string") finishReason = first.finish_reason;
+      if (isRecord(first.message)) content = extractContent(first.message.content);
+    }
+  }
+  if (!content.trim()) {
+    throw new Error(
+      finishReason === "length"
+        ? "Model kehabisan token sebelum menyelesaikan paket ujian. Coba lagi atau ganti model."
+        : "Respons API AI tidak berisi teks."
+    );
+  }
+  return content;
+}
+
+async function askExamPart(
+  config: { url: string; key: string; model: string },
+  part: "A" | "B" | "C" | "D" | "E"
+): Promise<unknown> {
+  const payload = {
+    model: config.model,
+    messages: [
+      {
+        role: "system",
+        content:
+          "Kamu adalah guru bahasa Jepang N5 untuk pelajar Indonesia. Selalu membalas HANYA dengan JSON valid tanpa markdown.",
+      },
+      { role: "user", content: buildExamPartPrompt(part) },
+    ],
+    temperature: 0.7,
+    max_tokens: 4096,
+  };
+  const content = await requestAiCompletion(config, payload, 120000);
+  const decoded = extractJson(content);
+  if (!decoded) {
+    throw new Error(`Bagian ${part}: respons AI bukan JSON valid.`);
+  }
+  return decoded;
+}
+
+async function withRetry<T>(
+  part: string,
+  run: () => Promise<T>
+): Promise<T> {
+  let lastError: unknown = null;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      return await run();
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  throw lastError instanceof Error
+    ? lastError
+    : new Error(`Bagian ${part}: gagal dibuat.`);
+}
+
+async function generateExam(config: {
+  url: string;
+  key: string;
+  model: string;
+}) {
+  try {
+    const makeChoices = (id: "A" | "B" | "C", max: number, min: number) =>
+      withRetry(id, async () => {
+        const list = normalizeChoicePart(
+          id,
+          await askExamPart(config, id),
+          max
+        );
+        if (!list || list.length < min) {
+          throw new Error(`Bagian ${id}: soal valid kurang dari ${min}.`);
+        }
+        return list;
+      });
+    const makeD = () =>
+      withRetry("D", async () => {
+        const list = normalizeDPart(await askExamPart(config, "D"));
+        if (!list || list.length < 10) {
+          throw new Error("Bagian D: kosong valid kurang dari 10.");
+        }
+        return list;
+      });
+    const makeEssay = () =>
+      withRetry("E", async () => {
+        const part = normalizeEssayPart(await askExamPart(config, "E"));
+        if (!part) {
+          throw new Error("Bagian E: minimal 3 kalimat valid.");
+        }
+        return part;
+      });
+
+    // Workspace AI membatasi 3 permintaan bersamaan; pakai 2 agar aman.
+    const [a, b] = await Promise.all([
+      makeChoices("A", 20, 10),
+      makeChoices("B", 13, 5),
+    ]);
+    const [c, d] = await Promise.all([
+      makeChoices("C", 5, 3),
+      makeD(),
+    ]);
+    const essay = await makeEssay();
+
+    const parts: ExamChoicePart[] = [
+      { ...examPartMeta("A"), soal: a },
+      { ...examPartMeta("B"), soal: b },
+      { ...examPartMeta("C"), soal: c },
+      { ...examPartMeta("D"), soal: d },
+    ];
+    return json({ ok: true, model: config.model, set: { parts, essay } });
+  } catch (error) {
+    return json(
+      {
+        ok: false,
+        error:
+          error instanceof Error
+            ? error.message
+            : "Gagal membuat paket ujian.",
+      },
+      502
+    );
+  }
+}
+
 export async function GET(request: NextRequest) {
   if (request.nextUrl.searchParams.get("action") === "status") {
     const { configured, model } = readConfig();
@@ -164,9 +368,13 @@ export async function POST(request: NextRequest) {
   }
 
   const mode = typeof body.mode === "string" ? body.mode : "mixed";
-  if (!["hiragana", "vocab", "mixed"].includes(mode)) {
+  if (!["hiragana", "vocab", "mixed", "exam"].includes(mode)) {
     return json(
-      { ok: false, error: "Mode tidak valid. Gunakan hiragana, vocab, atau mixed." },
+      {
+        ok: false,
+        error:
+          "Mode tidak valid. Gunakan hiragana, vocab, mixed, atau exam.",
+      },
       400
     );
   }
@@ -175,6 +383,10 @@ export async function POST(request: NextRequest) {
       ? Math.trunc(body.count)
       : 10;
   const count = Math.min(20, Math.max(1, rawCount));
+
+  if (mode === "exam") {
+    return generateExam(config);
+  }
 
   const modeRule =
     mode === "hiragana"
