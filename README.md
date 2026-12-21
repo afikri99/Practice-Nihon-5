@@ -11,6 +11,8 @@
 
 > Japanese N5 cheat sheet & practice quiz built with Next.js and TypeScript.
 
+🌍 **Demo:** https://<username>.github.io/<nama-repository>/
+
 <!-- Tambahkan tangkapan layar: ![Tampilan latihan](docs/screenshot.png) -->
 
 ## 📑 Daftar Isi
@@ -196,7 +198,20 @@ lib/
 
 ## 🌐 Deploy
 
-Aplikasi ini butuh hosting yang menjalankan Node.js (misalnya Vercel atau server Node sendiri), bukan hosting statis.
+### 🆓 GitHub Pages (gratis, tanpa Soal AI)
+
+Situs dipublikasikan sebagai situs statis di GitHub Pages. Cheat sheet serta latihan **Huruf** dan **Kosakata** berjalan penuh. Tab **Soal AI** dinonaktifkan karena GitHub Pages tidak menjalankan server, dan kunci API tidak boleh berada di sisi klien.
+
+1. 📄 Pastikan file `.github/workflows/deploy.yml` ada di repository.
+2. ⚙️ Di GitHub, buka **Settings → Pages → Build and deployment → Source: GitHub Actions**.
+3. 🚢 Push ke branch `main`. Workflow akan build dan publish otomatis.
+4. 🌍 Situs tersedia di `https://<username>.github.io/<nama-repository>/`.
+
+Build statis diaktifkan lewat variabel `NEXT_PUBLIC_STATIC=1` yang sudah diatur di workflow. Pengembangan lokal tetap memakai `npm run dev` seperti biasa, dan Soal AI tetap aktif di sana jika `.env` terisi.
+
+### 🖥️ Server Node.js (dengan Soal AI)
+
+Untuk mengaktifkan **Soal AI**, deploy ke platform yang menjalankan Node.js (misalnya Vercel atau server sendiri):
 
 1. 🔗 Hubungkan repository ke platform hosting.
 2. 🔑 Isi `AI_API_URL`, `AI_API_KEY`, dan `AI_MODEL` lewat pengaturan environment variables di platform tersebut, bukan lewat file di repository.
