@@ -171,6 +171,8 @@ table.kana{width:100%;max-width:calc(var(--cols,5)*6.4rem)}
 .exam-actions .btn{min-width:auto}
 .exam-source{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin:0 0 14px;padding-bottom:12px;border-bottom:1px dashed var(--jade-d)}
 .exam-source-note{margin:0 0 14px;padding:8px 12px;border-left:4px solid var(--jade-d);border-radius:8px;background:var(--ai-soft);font-size:.88rem;color:var(--muted)}
+.exam-source-badge{margin:0 0 8px;font:600 .78rem/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--muted);letter-spacing:.01em}
+.exam-source-badge strong{color:var(--ai)}
 .exam-score-inline{font:700 .92rem/1.3 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--ai)}
 .exam-essay .exam-label{display:block;margin:0 0 6px;font:600 .86rem/1.3 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--ai)}
 .exam-textarea{width:100%;padding:11px 12px;border:1px solid var(--jade-d);border-radius:10px;background:var(--paper);color:var(--ink);font:1rem/1.5 "JP Serif",system-ui,sans-serif;min-height:64px;resize:vertical}

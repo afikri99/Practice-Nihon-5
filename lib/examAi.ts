@@ -198,14 +198,17 @@ function deriveMeta(model: string): EssayMeta {
 function normalizeEssay(raw: unknown): ExamEssayPart | null {
   if (!isRecord(raw)) return null;
   const teksIndonesia = text(raw.teksIndonesia);
-  if (!teksIndonesia) return null;
+  const instructionLike = (value: string) =>
+    /^(terjemahkan|translate)\b/i.test(value.trim()) ||
+    /kalimat berikut/i.test(value);
   const list = Array.isArray(raw.kalimat) ? raw.kalimat : [];
   const kalimat: ExamEssaySentence[] = [];
   for (const item of list) {
     if (!isRecord(item)) continue;
     const indonesia = text(item.indonesia);
     const model = text(item.model);
-    if (!indonesia || !jpOk(model)) continue;
+    if (!indonesia || !model || !jpOk(model)) continue;
+    if (instructionLike(indonesia)) continue;
     const derived = deriveMeta(model);
     const kosakata = readGroupList(item.kosakata) ?? derived.kosakata;
     const partikel = readParticles(item.partikel) ?? derived.partikel;
@@ -229,12 +232,16 @@ function normalizeEssay(raw: unknown): ExamEssayPart | null {
     if (kalimat.length >= 5) break;
   }
   if (kalimat.length < 3) return null;
+  const paragraph =
+    teksIndonesia && !instructionLike(teksIndonesia) && teksIndonesia.length >= 20
+      ? teksIndonesia
+      : kalimat.map((item) => item.indonesia).join(" ");
   return {
     id: "E",
     judul: PART_E.judul,
     instruksiJp: PART_E.instruksiJp,
     instruksiId: PART_E.instruksiId,
-    teksIndonesia,
+    teksIndonesia: paragraph,
     skorMaks: kalimat.length * 6,
     kalimat,
   };
@@ -427,7 +434,10 @@ Metadata: "kosakata", "partikel", "bentuk" berupa array grup; tiap grup array va
 FORMAT: {"E":{"teksIndonesia":"...","kalimat":[{"indonesia":"Setiap pagi saya bangun jam enam.","model":"まいあさ ろくじに おきます","kosakata":[["まいあさ"],["ろくじ"]],"partikel":[["に"]],"bentuk":[["おきます","おきる"]],"kataTambahan":["わたし","は"]}]}} (5 kalimat)`,
 };
 
-export function buildExamPartPrompt(part: "A" | "B" | "C" | "D" | "E"): string {
+export function buildExamPartPrompt(
+  part: "A" | "B" | "C" | "D" | "E",
+  variant = ""
+): string {
   return `Buat BAGIAN ${part} saja dari contoh ujian bahasa Jepang N5 untuk pelajar Indonesia.
 Balas HANYA dengan JSON valid tanpa markdown dan tanpa teks lain.
 
@@ -436,6 +446,10 @@ ATURAN TEKS
 - field "romaji" romanisasi Hepburn; field "arti" bahasa Indonesia.
 - Tepat satu jawaban benar di antara 4 opsi unik. Pengecoh harus kesalahan yang wajar.
 - Pakai hanya kosakata dan tata bahasa N5 dari daftar materi. Variasikan tema sekolah, rumah, taman, kota, makanan, keluarga.
+- JANGAN menyalin soal contoh format (のみます, しょくどうに..., 「８日」, わたし{1}..., kalimat E contoh). Contoh hanya menunjukkan struktur JSON.
+- Acak urutan soal, kata, dan posisi jawaban. Soal pertama tiap bagian harus berbeda dari contoh dan tidak mengikuti urutan daftar materi.
+- Bagian E: "teksIndonesia" wajib berupa paragraf 5 kalimat bahasa Indonesia yang utuh, BUKAN instruksi seperti "Terjemahkan kalimat berikut".
+${variant ? `- Kode variasi sesi: ${variant}. Gunakan pilihan kata dan urutan yang berbeda dari sesi lain.` : ""}
 
 ${PART_SPEC[part]}
 

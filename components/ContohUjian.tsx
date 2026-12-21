@@ -392,6 +392,14 @@ export default function ContohUjian() {
         )}
 
         <div className="exam-head">
+          <p className="exam-source-badge">
+            Sumber:{" "}
+            <strong>{source === "ai" ? "Soal AI" : "Paket tetap"}</strong>
+            {source === "ai" && aiState.model ? ` — ${aiState.model}` : ""}
+            {" • "}
+            {parts.map((part) => `${part.id} ${part.soal.length}`).join(" / ")}{" "}
+            / E {essay.kalimat.length}
+          </p>
           <h3>
             {active === "E" ? essay.judul : activePart?.judul}
           </h3>

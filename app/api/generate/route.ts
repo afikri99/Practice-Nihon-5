@@ -205,18 +205,27 @@ async function requestAiCompletion(
     data = null;
   }
   let content = "";
+  let reasoning = "";
   let finishReason = "";
   if (isRecord(data) && Array.isArray(data.choices)) {
     const first = data.choices[0];
     if (isRecord(first)) {
       if (typeof first.finish_reason === "string") finishReason = first.finish_reason;
-      if (isRecord(first.message)) content = extractContent(first.message.content);
+      if (isRecord(first.message)) {
+        content = extractContent(first.message.content);
+        reasoning = extractContent(first.message.reasoning_content);
+      }
     }
+  }
+  if (finishReason === "length") {
+    throw new Error(
+      "Respons AI terpotong sebelum selesai (finish_reason: length). Gunakan model non-reasoning seperti gpt-6.1-terra, atau minta jumlah soal lebih sedikit."
+    );
   }
   if (!content.trim()) {
     throw new Error(
-      finishReason === "length"
-        ? "Model kehabisan token sebelum menyelesaikan paket ujian. Coba lagi atau ganti model."
+      reasoning.trim()
+        ? "Model AI hanya mengirim proses reasoning tanpa jawaban final. Gunakan model non-reasoning seperti gpt-6.1-terra."
         : "Respons API AI tidak berisi teks."
     );
   }
@@ -233,12 +242,14 @@ async function askExamPart(
       {
         role: "system",
         content:
-          "Kamu adalah guru bahasa Jepang N5 untuk pelajar Indonesia. Selalu membalas HANYA dengan JSON valid tanpa markdown.",
+          "Kamu adalah guru bahasa Jepang N5 untuk pelajar Indonesia. Jawab langsung tanpa proses berpikir. Selalu membalas HANYA dengan JSON valid tanpa markdown.",
       },
-      { role: "user", content: buildExamPartPrompt(part) },
+      { role: "user", content: buildExamPartPrompt(part, Math.random().toString(36).slice(2, 8)) },
     ],
     temperature: 0.7,
     max_tokens: 4096,
+    // Matikan reasoning agar token tidak habis sebelum JSON selesai.
+    reasoning_effort: "none",
   };
   const content = await requestAiCompletion(config, payload, 120000);
   const decoded = extractJson(content);
