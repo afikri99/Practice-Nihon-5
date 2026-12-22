@@ -93,6 +93,17 @@ function extractJson(text: string): Record<string, unknown> | null {
   }
 }
 
+function shuffleOptions(options: string[]): string[] {
+  const result = [...options];
+  for (let i = result.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    const temp = result[i];
+    result[i] = result[j];
+    result[j] = temp;
+  }
+  return result;
+}
+
 function normalizeQuestions(
   decoded: Record<string, unknown>,
   max: number
@@ -100,12 +111,13 @@ function normalizeQuestions(
   const list = decoded.questions;
   if (!Array.isArray(list)) return [];
   const out: AiQuestion[] = [];
+  const seen = new Set<string>();
   for (const raw of list) {
     if (!isRecord(raw)) continue;
     const text = typeof raw.text === "string" ? raw.text.trim() : "";
     const answer = typeof raw.answer === "string" ? raw.answer.trim() : "";
     if (!text || !answer || !Array.isArray(raw.options)) continue;
-    if (containsKatakana(text)) continue;
+    if (containsKatakana(text) || seen.has(text)) continue;
 
     let options: string[] = [];
     for (const opt of raw.options) {
@@ -127,10 +139,11 @@ function normalizeQuestions(
     out.push({
       text,
       prompt: prompt || "Apa bacaan / arti dari teks berikut?",
-      options,
+      options: shuffleOptions(options),
       answer,
       explanation,
     });
+    seen.add(text);
     if (out.length >= max) break;
   }
   return out;
@@ -403,11 +416,12 @@ export async function POST(request: NextRequest) {
 
   const modeRule =
     mode === "hiragana"
-      ? "Semua soal menampilkan satu huruf/suku kata hiragana (contoh: あ, きゃ, ぽ) dan menanyakan cara bacanya dalam romaji. Hiragana saja, tanpa katakana atau kanji."
+      ? "Semua soal menampilkan satu huruf/suku kata hiragana dan menanyakan cara bacanya dalam romaji. Hiragana saja, tanpa katakana atau kanji."
       : mode === "vocab"
-        ? "Semua soal menampilkan satu kata N5 dalam hiragana (contoh: がっこう, たべる) dan menanyakan artinya dalam bahasa Indonesia. Hiragana saja, tanpa katakana atau kanji."
+        ? "Semua soal menampilkan satu kata N5 dalam hiragana dan menanyakan artinya dalam bahasa Indonesia. Hiragana saja, tanpa katakana atau kanji."
         : "Campur soal hiragana (tanya romaji) dan soal kosakata N5 (tanya arti bahasa Indonesia). Hiragana saja, tanpa katakana atau kanji.";
 
+  const variant = Math.random().toString(36).slice(2, 8);
   const userPrompt = `Buat ${count} soal pilihan ganda latihan bahasa Jepang N5 untuk pelajar Indonesia.
 
 Aturan:
@@ -419,6 +433,8 @@ Aturan:
 - Jangan memakai katakana atau kanji; tulis semua kata Jepang dalam hiragana. Lewati kata serapan yang biasanya ditulis katakana.
 - Field "prompt" berisi instruksi singkat dalam bahasa Indonesia, misalnya "Huruf hiragana ini dibaca apa?" atau "Apa arti kata ini?".
 - Acak posisi jawaban benar. Jangan mengulang soal yang sama.
+- JANGAN menyalin atau meniru soal contoh dari mode lokal/template (mis. huruf あ/きゃ/ぽ atau kata がっこう/たべる). Buat pilihan kata/huruf yang berbeda dan acak.
+- Kode variasi sesi: ${variant}. Gunakan kombinasi soal yang berbeda dari permintaan lain.
 
 Balas HANYA dengan JSON valid berikut (tanpa teks lain):
 {"questions":[{"text":"...","prompt":"...","options":["...","...","...","..."],"answer":"...","explanation":"..."}]}
