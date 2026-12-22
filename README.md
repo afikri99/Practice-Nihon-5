@@ -11,7 +11,7 @@
 
 > Japanese N5 cheat sheet & practice quiz built with Next.js and TypeScript.
 
-🌍 **Demo:** https://<username>.github.io/<nama-repository>/
+🌍 **Demo:** [https://afikri99.github.io/Practice-Nihon-5/](https://afikri99.github.io/Practice-Nihon-5/)
 
 <!-- Tambahkan tangkapan layar: ![Tampilan latihan](docs/screenshot.png) -->
 
@@ -70,8 +70,8 @@
 ## 📦 Instalasi
 
 ```bash
-git clone https://github.com/<username>/<nama-repository>.git
-cd <nama-repository>
+git clone https://github.com/afikri99/Practice-Nihon-5.git
+cd Practice-Nihon-5
 npm install
 ```
 
@@ -95,6 +95,7 @@ cp .env.example .env
 | `AI_API_KEY` | Ya | Secret key provider. Jangan di-commit atau dibagikan. |
 | `AI_MODEL` | Ya | Nama model yang mendukung Chat Completions. |
 | `ACCESS_SECRET` | Ya | Rahasia server untuk kode akses harian semua fitur Soal AI. Jangan di-commit. |
+| `ACCESS_GATE_ENABLED` | Tidak | Saklar gerbang: `on` (default) / `off`. Saat `off`, Soal AI tidak meminta kode dan bypass batas kode. |
 
 💡 Contoh:
 
@@ -103,6 +104,7 @@ AI_API_URL=https://api.openai.com/v1/chat/completions
 AI_API_KEY=isi-secret-key-anda
 AI_MODEL=gpt-4o-mini
 ACCESS_SECRET=string-acak-panjang-anda
+ACCESS_GATE_ENABLED=on
 ```
 
 🙈 `.env` sudah masuk `.gitignore`. Next.js membaca `.env` secara otomatis di server; **restart** dev/server setelah mengubahnya.
@@ -122,23 +124,23 @@ npm run typecheck # cek TypeScript tanpa emit
 npm run kode     # cetak kode akses harian dari ACCESS_SECRET
 ```
 
-> 📌 Mode **Soal AI** (Latihan maupun Contoh Ujian) memerlukan server berjalan (bukan `file://`), `.env` yang valid, dan **kode akses harian**. Mode **Huruf** dan **Kosakata** tetap berfungsi tanpa API/kode.
+> 📌 Mode **Soal AI** (Latihan maupun Contoh Ujian) memerlukan server berjalan (bukan `file://`) dan `.env` AI yang valid. Jika `ACCESS_GATE_ENABLED=on` (default), diperlukan **kode akses harian**; jika `off`, kode tidak diminta. Mode **Huruf** dan **Kosakata** selalu bebas tanpa API/kode.
 
 ## 🎯 Cara Pakai
 
 1. 🚀 Jalankan `npm run dev`, lalu buka `http://localhost:3000`.
 2. 🧭 Pilih materi lewat sidebar, atau langsung menuju section **Latihan**.
-3. 🎮 Pilih mode **Huruf**, **Kosakata**, atau **Soal AI**. Untuk **Soal AI**, isi **Kode akses** harian (lihat `npm run kode`) lalu klik **Gunakan kode**.
+3. 🎮 Pilih mode **Huruf**, **Kosakata**, atau **Soal AI**. Jika gerbang kode aktif (`ACCESS_GATE_ENABLED=on`), isi **Kode akses** harian (lihat `npm run kode`) lalu klik **Gunakan kode**.
 4. ✅ Jawab soal pilihan ganda; skor, progress, dan pembahasan muncul langsung setelah menjawab.
 5. 🔁 Klik **Soal berikutnya**, lalu **Lihat hasil** di akhir sesi. Gunakan **Ulangi** / **Buat soal baru** untuk sesi berikutnya.
 
-🤖 Mode **Soal AI** memerlukan `.env` valid + kode akses. Kode disimpan di `sessionStorage` per tab, dikirim lewat header `x-access-code`, dan kedaluwarsa saat tanggal Asia/Jakarta berganti. Jika kode salah/kedaluwarsa, kode tersimpan dihapus dan muncul pesan **"Kode salah atau sudah kedaluwarsa"**. Jika AI gagal, kuis lokal tetap tersedia sebagai fallback.
+🤖 Mode **Soal AI** memerlukan `.env` AI valid. Jika `ACCESS_GATE_ENABLED=on`, kode disimpan di `sessionStorage` per tab, dikirim lewat header `x-access-code`, dan kedaluwarsa saat tanggal Asia/Jakarta berganti. Jika kode salah/kedaluwarsa, kode tersimpan dihapus dan muncul pesan **"Kode salah atau sudah kedaluwarsa"**. Saat gerbang `off`, kolom kode tidak ditampilkan. Jika AI gagal, kuis lokal tetap tersedia sebagai fallback.
 
 🌸 Semua soal latihan bebas katakana: prompt AI meminta hiragana dan soal yang mengandung katakana difilter sebelum ditampilkan.
 
 ## 🔌 API Internal
 
-> 🔐 Kedua endpoint di bawah wajib menyertakan header `x-access-code` berisi kode harian. Tanpa kode atau kode salah → **401**; terlalu banyak percobaan → **429**; `ACCESS_SECRET` belum diatur di server → **503**. Kode tidak pernah dicatat di log.
+> 🔐 Saat gerbang aktif (`ACCESS_GATE_ENABLED=on`, default), kedua endpoint di bawah wajib menyertakan header `x-access-code` berisi kode harian. Tanpa kode atau kode salah → **401**; terlalu banyak percobaan → **429**; `ACCESS_SECRET` belum diatur di server → **503**. Saat gerbang `off`, header/ kode tidak diperlukan dan limit kode dilewati. Kode tidak pernah dicatat di log.
 
 ### `GET /api/generate?action=status`
 
@@ -224,7 +226,7 @@ Situs dipublikasikan sebagai situs statis di GitHub Pages. Cheat sheet serta lat
 1. 📄 Pastikan file `.github/workflows/deploy.yml` ada di repository.
 2. ⚙️ Di GitHub, buka **Settings → Pages → Build and deployment → Source: GitHub Actions**.
 3. 🚢 Push ke branch `main`. Workflow akan build dan publish otomatis.
-4. 🌍 Situs tersedia di `https://<username>.github.io/<nama-repository>/`.
+4. 🌍 Situs tersedia di [https://afikri99.github.io/Practice-Nihon-5/](https://afikri99.github.io/Practice-Nihon-5/).
 
 Build statis diaktifkan lewat variabel `NEXT_PUBLIC_STATIC=1` yang sudah diatur di workflow. Pengembangan lokal tetap memakai `npm run dev` seperti biasa, dan Soal AI tetap aktif di sana jika `.env` terisi.
 
@@ -233,7 +235,7 @@ Build statis diaktifkan lewat variabel `NEXT_PUBLIC_STATIC=1` yang sudah diatur 
 Untuk mengaktifkan **Soal AI**, deploy ke platform yang menjalankan Node.js (misalnya Vercel atau server sendiri):
 
 1. 🔗 Hubungkan repository ke platform hosting.
-2. 🔑 Isi `AI_API_URL`, `AI_API_KEY`, `AI_MODEL`, dan `ACCESS_SECRET` lewat pengaturan environment variables di platform tersebut, bukan lewat file di repository.
+2. 🔑 Isi `AI_API_URL`, `AI_API_KEY`, `AI_MODEL`, `ACCESS_SECRET`, dan `ACCESS_GATE_ENABLED=on` lewat pengaturan environment variables di platform tersebut, bukan lewat file di repository.
 3. 🔢 Cetak kode harian dengan `npm run kode` (dari `ACCESS_SECRET`), lalu bagikan ke murid lewat kanal privat. Kode berganti otomatis tiap 00:00 WIB.
 4. 🚢 Build dengan `npm run build`, jalankan dengan `npm start`.
 
@@ -243,8 +245,8 @@ Sebelum membuka situs ke publik, baca bagian [Keamanan](#-keamanan).
 
 - 🚫 **Jangan pernah meng-commit** `.env`, secret key, atau token API. Hanya `.env.example` (berisi nilai contoh, bukan key asli) yang ikut di repository. Sebelum push, pastikan `git check-ignore -v .env` menampilkan aturan `.gitignore`, dan `git status` tidak menyertakan `.env`.
 - 🔁 Jika key pernah ikut ter-commit (walau sudah dihapus), anggap bocor: cabut dan buat key baru di provider, karena riwayat Git tetap menyimpannya.
-- 💸 **Semua fitur Soal AI** (Latihan dan Contoh Ujian) dilindungi **kode akses harian** di server. `GET /api/generate?action=status` dan `POST /api/generate` menolak permintaan tanpa header `x-access-code` yang cocok dengan `HMAC-SHA256(ACCESS_SECRET, YYYY-MM-DD Asia/Jakarta)` (8 hex pertama). Tanpa `ACCESS_SECRET`, endpoint AI mengembalikan 503.
-- 🚦 Batas bawaan: maksimal **10 kegagalan kode per IP per 10 menit** dan **30 permintaan AI sukses per kode per jam**. Header `Retry-After` disertakan saat 429. Hitungan disimpan di memori proses server: reset saat restart dan tidak dibagi antar-instance (serverless multi-instance).
+- 💸 **Semua fitur Soal AI** (Latihan dan Contoh Ujian) dilindungi **kode akses harian** bila `ACCESS_GATE_ENABLED=on` (default). `GET /api/generate?action=status` dan `POST /api/generate` menolak permintaan tanpa header `x-access-code` yang cocok dengan `HMAC-SHA256(ACCESS_SECRET, YYYY-MM-DD Asia/Jakarta)` (8 hex pertama). Tanpa `ACCESS_SECRET`, endpoint AI mengembalikan 503. Jika saklar `off`, gerbang dan limit kode dilewati — **jangan** dipakai di deployment publik.
+- 🚦 Batas bawaan (saat gerbang ON): maksimal **10 kegagalan kode per IP per 10 menit** dan **30 permintaan AI sukses per kode per jam**. Header `Retry-After` disertakan saat 429. Probe status tanpa header tidak dihitung sebagai kegagalan agar UI bisa mendeteksi status gerbang; kode yang salah tetap dihitung. Hitungan disimpan di memori proses server: reset saat restart dan tidak dibagi antar-instance (serverless multi-instance).
 - 🗝️ Kode akses **bukan pengganti keamanan penuh**: bagikan hanya ke pengguna yang berhak, jangan lewat saluran publik, dan tetap pasang batas pengeluaran di dashboard provider AI.
 - 🧩 `ACCESS_SECRET`, `AI_API_KEY`, dan kode harian tidak pernah dikirim ke browser. Jangan menaruhnya di variabel `NEXT_PUBLIC_*` atau kode klien.
 - 🌐 IP klien dibaca dari `x-forwarded-for` (entri pertama) atau `x-real-ip`. Di belakang reverse proxy, pastikan proxy menimpa header ini; jika tidak, klien dapat memalsukannya untuk menghindari batas percobaan per IP.

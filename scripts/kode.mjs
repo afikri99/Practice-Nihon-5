@@ -54,4 +54,14 @@ const date = requestedDate || jakartaDate();
 const code = createHmac("sha256", secret).update(date).digest("hex").slice(0, 8);
 
 console.log(`Kode akses ${date} (Asia/Jakarta): ${code}`);
-console.log("Berlaku sampai tengah malam WIB. Jangan bagikan lewat saluran publik.");
+if (
+  ["0", "false", "off", "no", "disabled", "disable"].includes(
+    (process.env.ACCESS_GATE_ENABLED || env.ACCESS_GATE_ENABLED || "")
+      .trim()
+      .toLowerCase()
+  )
+) {
+  console.log("Catatan: ACCESS_GATE_ENABLED=off — kode tidak diperlukan saat ini.");
+} else {
+  console.log("Berlaku sampai tengah malam WIB. Jangan bagikan lewat saluran publik.");
+}

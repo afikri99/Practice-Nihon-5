@@ -56,6 +56,7 @@ interface AiResponse {
   configured?: unknown;
   model?: unknown;
   questions?: unknown;
+  accessRequired?: unknown;
   error?: unknown;
 }
 
@@ -70,6 +71,7 @@ export default function Latihan() {
   const [aiState, setAiState] = useState<AiState>({ state: "checking", model: null });
   const [accessCode, setAccessCode] = useState("");
   const [accessError, setAccessError] = useState("");
+  const [accessRequired, setAccessRequired] = useState<boolean | null>(null);
   const [checkingAccess, setCheckingAccess] = useState(false);
 
   const requestIdRef = useRef(0);
@@ -91,9 +93,12 @@ export default function Latihan() {
         data = null;
       }
       if (res.status === 401) {
-        storeAccessCode("");
-        setAccessCode("");
-        setAccessError(ACCESS_ERROR_MESSAGE);
+        setAccessRequired(true);
+        if (code) {
+          storeAccessCode("");
+          setAccessCode("");
+          setAccessError(ACCESS_ERROR_MESSAGE);
+        }
         setAiState({ state: "locked", model: null });
         return;
       }
@@ -107,6 +112,7 @@ export default function Latihan() {
         return;
       }
       setAccessError("");
+      setAccessRequired(data?.accessRequired === true);
       if (data?.configured === true) {
         setAiState({
           state: "ready",
@@ -125,11 +131,7 @@ export default function Latihan() {
   useEffect(() => {
     if (IS_STATIC_EXPORT) return;
     const stored = readStoredAccessCode();
-    if (!stored) {
-      setAiState({ state: "locked", model: null });
-      return;
-    }
-    setAccessCode(stored);
+    if (stored) setAccessCode(stored);
     void checkStatus(stored);
   }, [checkStatus]);
 
@@ -197,7 +199,7 @@ export default function Latihan() {
   const startAi = async () => {
     if (IS_STATIC_EXPORT) return;
     const code = accessCode.trim();
-    if (!code) {
+    if (accessRequired !== false && !code) {
       setAccessError("Masukkan kode akses untuk memakai Soal AI.");
       return;
     }
@@ -224,6 +226,7 @@ export default function Latihan() {
         storeAccessCode("");
         setAccessCode("");
         setAccessError(ACCESS_ERROR_MESSAGE);
+        setAccessRequired(true);
         setPhase("idle");
         return;
       }
@@ -389,7 +392,7 @@ export default function Latihan() {
           )}
         </div>
 
-        {mode === "ai" && !IS_STATIC_EXPORT && (
+        {accessRequired === true && mode === "ai" && !IS_STATIC_EXPORT && (
           <AccessCodeForm
             value={accessCode}
             error={accessError}

@@ -1,4 +1,5 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import { accessGateEnabled } from "./accessConfig";
 
 const JAKARTA = "Asia/Jakarta";
 const FAIL_LIMIT = 10;
@@ -82,6 +83,8 @@ export interface AccessInput {
   headers: Headers;
   ip: string;
   checkSuccessQuota?: boolean;
+  /** Probe status tanpa header tidak dihitung sebagai kegagalan. */
+  countMissing?: boolean;
 }
 
 export type AccessDecision =
@@ -97,8 +100,14 @@ export function verifyAccess({
   headers,
   ip,
   checkSuccessQuota = false,
+  countMissing = true,
 }: AccessInput): AccessDecision {
   const now = Date.now();
+
+  if (!accessGateEnabled()) {
+    return { ok: true, codeKey: "" };
+  }
+
   const secret = (process.env.ACCESS_SECRET ?? "").trim();
   if (!secret) {
     return {
@@ -124,7 +133,9 @@ export function verifyAccess({
   const expected = dailyAccessCode(secret, date);
   const valid = provided !== "" && safeEqual(provided, expected);
   if (!valid) {
-    bump(failures, failKey, now, FAIL_WINDOW_MS);
+    if (provided !== "" || countMissing) {
+      bump(failures, failKey, now, FAIL_WINDOW_MS);
+    }
     return {
       ok: false,
       status: 401,
@@ -152,5 +163,6 @@ export function verifyAccess({
 
 /** Dipanggil setelah respons AI sukses (HTTP 200) untuk menghitung kuota kode. */
 export function recordAccessSuccess(codeKey: string): void {
+  if (!codeKey) return;
   bump(successes, codeKey, Date.now(), SUCCESS_WINDOW_MS);
 }

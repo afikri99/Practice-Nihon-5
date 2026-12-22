@@ -5,6 +5,7 @@ import {
   verifyAccess,
   type AccessDecision,
 } from "@/lib/access";
+import { accessGateEnabled } from "@/lib/accessConfig";
 import {
   buildExamPartPrompt,
   examPartMeta,
@@ -81,11 +82,16 @@ function accessError(decision: AccessFailure) {
   return json({ ok: false, error: decision.error }, decision.status, headers);
 }
 
-function guard(request: NextRequest, checkSuccessQuota: boolean) {
+function guard(
+  request: NextRequest,
+  checkSuccessQuota: boolean,
+  countMissing = true
+) {
   return verifyAccess({
     headers: request.headers,
     ip: clientIp(request),
     checkSuccessQuota,
+    countMissing,
   });
 }
 
@@ -393,7 +399,7 @@ async function generateExam(config: {
 }
 
 export async function GET(request: NextRequest) {
-  const access = guard(request, false);
+  const access = guard(request, false, false);
   if (!access.ok) return accessError(access);
 
   if (request.nextUrl.searchParams.get("action") === "status") {
@@ -402,7 +408,7 @@ export async function GET(request: NextRequest) {
       ok: true,
       configured,
       model: configured ? model : null,
-      accessRequired: true,
+      accessRequired: accessGateEnabled(),
     });
   }
   return json(

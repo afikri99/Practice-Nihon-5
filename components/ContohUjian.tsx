@@ -166,13 +166,14 @@ export default function ContohUjian() {
   );
   const [essayResult, setEssayResult] = useState<EssayResult | null>(null);
   const [aiState, setAiState] = useState<AiState>({
-    state: IS_STATIC_EXPORT ? "off" : "locked",
+    state: IS_STATIC_EXPORT ? "off" : "checking",
     model: null,
   });
   const [generating, setGenerating] = useState(false);
   const [aiError, setAiError] = useState("");
   const [accessCode, setAccessCode] = useState("");
   const [accessError, setAccessError] = useState("");
+  const [accessRequired, setAccessRequired] = useState<boolean | null>(null);
   const [checkingAccess, setCheckingAccess] = useState(false);
 
   const checkStatus = useCallback(async (code: string) => {
@@ -182,21 +183,29 @@ export default function ContohUjian() {
       const res = await fetch("/api/generate?action=status", {
         headers: { Accept: "application/json", ...accessHeaders(code) },
       });
-      let data: { configured?: unknown; model?: unknown; error?: unknown } | null =
-        null;
+      let data: {
+        configured?: unknown;
+        model?: unknown;
+        accessRequired?: unknown;
+        error?: unknown;
+      } | null = null;
       try {
         data = (await res.json()) as {
           configured?: unknown;
           model?: unknown;
+          accessRequired?: unknown;
           error?: unknown;
         };
       } catch {
         data = null;
       }
       if (res.status === 401) {
-        storeAccessCode("");
-        setAccessCode("");
-        setAccessError(ACCESS_ERROR_MESSAGE);
+        setAccessRequired(true);
+        if (code) {
+          storeAccessCode("");
+          setAccessCode("");
+          setAccessError(ACCESS_ERROR_MESSAGE);
+        }
         setAiState({ state: "locked", model: null });
         return;
       }
@@ -210,6 +219,7 @@ export default function ContohUjian() {
         return;
       }
       setAccessError("");
+      setAccessRequired(data?.accessRequired === true);
       setAiState(
         data?.configured === true
           ? {
@@ -228,11 +238,7 @@ export default function ContohUjian() {
   useEffect(() => {
     if (IS_STATIC_EXPORT) return;
     const stored = readStoredAccessCode();
-    if (!stored) {
-      setAiState({ state: "locked", model: null });
-      return;
-    }
-    setAccessCode(stored);
+    if (stored) setAccessCode(stored);
     void checkStatus(stored);
   }, [checkStatus]);
 
@@ -288,7 +294,7 @@ export default function ContohUjian() {
   const generate = async () => {
     if (IS_STATIC_EXPORT || generating) return;
     const code = accessCode.trim();
-    if (!code) {
+    if (accessRequired !== false && !code) {
       setAccessError("Masukkan kode akses untuk memakai Soal AI.");
       return;
     }
@@ -313,6 +319,7 @@ export default function ContohUjian() {
         storeAccessCode("");
         setAccessCode("");
         setAccessError(ACCESS_ERROR_MESSAGE);
+        setAccessRequired(true);
         return;
       }
       if (!res.ok || !data || data.ok !== true || !isExamSet(data.set)) {
@@ -431,7 +438,7 @@ export default function ContohUjian() {
           </div>
         )}
 
-        {!IS_STATIC_EXPORT && (
+        {accessRequired === true && !IS_STATIC_EXPORT && (
           <AccessCodeForm
             value={accessCode}
             error={accessError}
