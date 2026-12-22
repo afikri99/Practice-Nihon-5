@@ -94,6 +94,7 @@ cp .env.example .env
 | `AI_API_URL` | Ya | Endpoint Chat Completions provider OpenAI-compatible. Boleh berakhir di `/v1`; route akan menormalkan ke `/v1/chat/completions`. |
 | `AI_API_KEY` | Ya | Secret key provider. Jangan di-commit atau dibagikan. |
 | `AI_MODEL` | Ya | Nama model yang mendukung Chat Completions. |
+| `ACCESS_SECRET` | Ya | Rahasia server untuk kode akses harian semua fitur Soal AI. Jangan di-commit. |
 
 💡 Contoh:
 
@@ -101,9 +102,12 @@ cp .env.example .env
 AI_API_URL=https://api.openai.com/v1/chat/completions
 AI_API_KEY=isi-secret-key-anda
 AI_MODEL=gpt-4o-mini
+ACCESS_SECRET=string-acak-panjang-anda
 ```
 
 🙈 `.env` sudah masuk `.gitignore`. Next.js membaca `.env` secara otomatis di server; **restart** dev/server setelah mengubahnya.
+
+> 🔑 Buat `ACCESS_SECRET` acak panjang, misalnya `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`. Jangan memakai nilai contoh dan jangan meng-commit nilainya.
 
 > [!IMPORTANT]
 > 🚨 Jangan pernah meng-commit `.env`, secret key, atau token API. Kredensial AI hanya dibaca oleh Route Handler di server dan tidak dikirim ke browser.
@@ -115,33 +119,43 @@ npm run dev      # development, http://localhost:3000
 npm run build    # build produksi
 npm start        # menjalankan hasil build
 npm run typecheck # cek TypeScript tanpa emit
+npm run kode     # cetak kode akses harian dari ACCESS_SECRET
 ```
 
-> 📌 Mode **Soal AI** memerlukan server berjalan (bukan `file://`) dan konfigurasi `.env` yang valid. Mode **Huruf** dan **Kosakata** tetap berfungsi tanpa API.
+> 📌 Mode **Soal AI** (Latihan maupun Contoh Ujian) memerlukan server berjalan (bukan `file://`), `.env` yang valid, dan **kode akses harian**. Mode **Huruf** dan **Kosakata** tetap berfungsi tanpa API/kode.
 
 ## 🎯 Cara Pakai
 
 1. 🚀 Jalankan `npm run dev`, lalu buka `http://localhost:3000`.
 2. 🧭 Pilih materi lewat sidebar, atau langsung menuju section **Latihan**.
-3. 🎮 Pilih mode **Huruf**, **Kosakata**, atau **Soal AI**, lalu klik **Mulai latihan**.
+3. 🎮 Pilih mode **Huruf**, **Kosakata**, atau **Soal AI**. Untuk **Soal AI**, isi **Kode akses** harian (lihat `npm run kode`) lalu klik **Gunakan kode**.
 4. ✅ Jawab soal pilihan ganda; skor, progress, dan pembahasan muncul langsung setelah menjawab.
 5. 🔁 Klik **Soal berikutnya**, lalu **Lihat hasil** di akhir sesi. Gunakan **Ulangi** / **Buat soal baru** untuk sesi berikutnya.
 
-🤖 Mode **Soal AI** memerlukan `.env` yang valid. Jika AI belum dikonfigurasi, timeout, atau mengembalikan soal tidak valid, kuis lokal tetap tersedia sebagai fallback.
+🤖 Mode **Soal AI** memerlukan `.env` valid + kode akses. Kode disimpan di `sessionStorage` per tab, dikirim lewat header `x-access-code`, dan kedaluwarsa saat tanggal Asia/Jakarta berganti. Jika kode salah/kedaluwarsa, kode tersimpan dihapus dan muncul pesan **"Kode salah atau sudah kedaluwarsa"**. Jika AI gagal, kuis lokal tetap tersedia sebagai fallback.
 
 🌸 Semua soal latihan bebas katakana: prompt AI meminta hiragana dan soal yang mengandung katakana difilter sebelum ditampilkan.
 
 ## 🔌 API Internal
+
+> 🔐 Kedua endpoint di bawah wajib menyertakan header `x-access-code` berisi kode harian. Tanpa kode atau kode salah → **401**; terlalu banyak percobaan → **429**; `ACCESS_SECRET` belum diatur di server → **503**. Kode tidak pernah dicatat di log.
 
 ### `GET /api/generate?action=status`
 
 Mengecek konfigurasi tanpa membocorkan key.
 
 ```json
-{ "ok": true, "configured": true, "model": "nama-model" }
+{
+  "ok": true,
+  "configured": true,
+  "model": "nama-model",
+  "accessRequired": true
+}
 ```
 
 ### `POST /api/generate`
+
+Header: `x-access-code: <kode-harian>`
 
 Body:
 
@@ -149,10 +163,10 @@ Body:
 { "mode": "mixed", "count": 10 }
 ```
 
-- `mode`: `hiragana` | `vocab` | `mixed`
-- `count`: 1–20 (default 10)
+- `mode`: `hiragana` | `vocab` | `mixed` | `exam`
+- `count`: 1–20 (default 10; tidak dipakai `exam`)
 
-Respons berisi array `questions` dengan bentuk:
+Respons mode latihan berisi array `questions` dengan bentuk:
 
 ```json
 {
@@ -160,11 +174,13 @@ Respons berisi array `questions` dengan bentuk:
   "prompt": "Apa arti kata ini?",
   "options": ["air", "api", "tanah", "batu"],
   "answer": "air",
-  "explanation": "みず artinya air."
+  "explanation": "Kata みず (mizu) berarti air."
 }
 ```
 
-Soal yang mengandung katakana pada `text` akan dibuang sebelum dikirim ke client.
+Mode `exam` mengembalikan `set` berisi `parts` (A–D) dan `essay` (E) untuk Contoh Ujian N5.
+
+Soal yang mengandung katakana pada `text` akan dibuang sebelum dikirim ke client. Kode dibuat dari `HMAC-SHA256(ACCESS_SECRET, YYYY-MM-DD Asia/Jakarta)`, diambil 8 hex pertama, dan berubah otomatis tiap tengah malam WIB.
 
 ## 📁 Struktur Proyek
 
@@ -194,6 +210,9 @@ lib/
 - 🔑 **HTTP 401 / 403**: `AI_API_KEY` salah, kedaluwarsa, atau tidak punya akses ke model yang dipilih.
 - 🔍 **HTTP 404 “Data tidak ditemukan”**: biasanya `AI_API_URL` bukan endpoint Chat Completions. URL yang berakhiran `/v1` otomatis dinormalkan; pastikan provider mendukung `/v1/chat/completions`.
 - ⏳ **HTTP 502 / timeout**: model atau upstream provider lambat/tidak merespons. Coba model lain yang tersedia di provider, lalu restart server.
+- 🔐 **HTTP 401 — Kode salah atau sudah kedaluwarsa**: minta kode hari ini (WIB) dan masukkan lagi lewat kolom **Kode akses**.
+- 🚦 **HTTP 429 — Batas percobaan/kuota**: tunggu sesuai `Retry-After`. 10 kode salah per IP per 10 menit, atau 30 permintaan sukses per kode per jam.
+- 🔑 **HTTP 503 — ACCESS_SECRET belum diatur**: isi `ACCESS_SECRET` di `.env` server, lalu restart.
 - 🔌 **Server AI tidak terjangkau**: jalankan lewat `npm run dev`/`npm start`, bukan membuka file HTML langsung.
 
 ## 🌐 Deploy
@@ -214,8 +233,9 @@ Build statis diaktifkan lewat variabel `NEXT_PUBLIC_STATIC=1` yang sudah diatur 
 Untuk mengaktifkan **Soal AI**, deploy ke platform yang menjalankan Node.js (misalnya Vercel atau server sendiri):
 
 1. 🔗 Hubungkan repository ke platform hosting.
-2. 🔑 Isi `AI_API_URL`, `AI_API_KEY`, dan `AI_MODEL` lewat pengaturan environment variables di platform tersebut, bukan lewat file di repository.
-3. 🚢 Build dengan `npm run build`, jalankan dengan `npm start`.
+2. 🔑 Isi `AI_API_URL`, `AI_API_KEY`, `AI_MODEL`, dan `ACCESS_SECRET` lewat pengaturan environment variables di platform tersebut, bukan lewat file di repository.
+3. 🔢 Cetak kode harian dengan `npm run kode` (dari `ACCESS_SECRET`), lalu bagikan ke murid lewat kanal privat. Kode berganti otomatis tiap 00:00 WIB.
+4. 🚢 Build dengan `npm run build`, jalankan dengan `npm start`.
 
 Sebelum membuka situs ke publik, baca bagian [Keamanan](#-keamanan).
 
@@ -223,12 +243,17 @@ Sebelum membuka situs ke publik, baca bagian [Keamanan](#-keamanan).
 
 - 🚫 **Jangan pernah meng-commit** `.env`, secret key, atau token API. Hanya `.env.example` (berisi nilai contoh, bukan key asli) yang ikut di repository. Sebelum push, pastikan `git check-ignore -v .env` menampilkan aturan `.gitignore`, dan `git status` tidak menyertakan `.env`.
 - 🔁 Jika key pernah ikut ter-commit (walau sudah dihapus), anggap bocor: cabut dan buat key baru di provider, karena riwayat Git tetap menyimpannya.
-- 💸 Endpoint `POST /api/generate` memakai key Anda di sisi server. Pada deployment publik, siapa pun yang bisa membuka situs dapat memicu pemanggilan ke provider dan menghabiskan kuota Anda. Pasang batas pemakaian (rate limit) di aplikasi atau batas pengeluaran di dashboard provider sebelum membagikan tautannya.
+- 💸 **Semua fitur Soal AI** (Latihan dan Contoh Ujian) dilindungi **kode akses harian** di server. `GET /api/generate?action=status` dan `POST /api/generate` menolak permintaan tanpa header `x-access-code` yang cocok dengan `HMAC-SHA256(ACCESS_SECRET, YYYY-MM-DD Asia/Jakarta)` (8 hex pertama). Tanpa `ACCESS_SECRET`, endpoint AI mengembalikan 503.
+- 🚦 Batas bawaan: maksimal **10 kegagalan kode per IP per 10 menit** dan **30 permintaan AI sukses per kode per jam**. Header `Retry-After` disertakan saat 429. Hitungan disimpan di memori proses server: reset saat restart dan tidak dibagi antar-instance (serverless multi-instance).
+- 🗝️ Kode akses **bukan pengganti keamanan penuh**: bagikan hanya ke pengguna yang berhak, jangan lewat saluran publik, dan tetap pasang batas pengeluaran di dashboard provider AI.
+- 🧩 `ACCESS_SECRET`, `AI_API_KEY`, dan kode harian tidak pernah dikirim ke browser. Jangan menaruhnya di variabel `NEXT_PUBLIC_*` atau kode klien.
+- 🌐 IP klien dibaca dari `x-forwarded-for` (entri pertama) atau `x-real-ip`. Di belakang reverse proxy, pastikan proxy menimpa header ini; jika tidak, klien dapat memalsukannya untuk menghindari batas percobaan per IP.
 
 ## 🚧 Batasan yang Diketahui
 
 - 🤖 **Soal AI bisa salah.** Model bahasa kadang keliru pada hal dasar (misalnya bacaan huruf atau konjugasi), dan kunci jawabannya ikut salah. Gunakan mode **Huruf** dan **Kosakata** (data lokal) sebagai acuan, dan periksa soal AI yang meragukan terhadap cheat sheet.
 - 🧠 Kualitas soal AI bergantung pada model yang dipilih di `AI_MODEL`.
+- 🚦 Batas percobaan kode & kuota per jam disimpan di memori proses; pada deployment multi-instance/serverless batas dapat berbeda per instance dan ter-reset saat restart.
 - 🎓 Cakupan materi mengikuti level N5; beberapa pola tata bahasa tingkat lanjut belum tercakup.
 
 ## 📝 Catatan

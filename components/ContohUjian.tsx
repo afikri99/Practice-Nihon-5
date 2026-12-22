@@ -1,6 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import AccessCodeForm from "@/components/AccessCodeForm";
+import {
+  ACCESS_ERROR_MESSAGE,
+  accessHeaders,
+  readStoredAccessCode,
+  storeAccessCode,
+} from "@/lib/accessClient";
 import { FIXED_EXAM } from "@/lib/examData";
 import { gradeEssay } from "@/lib/examGrading";
 import type {
@@ -17,7 +24,7 @@ const LETTERS: ExamChoice[] = ["a", "b", "c", "d"];
 const IS_STATIC_EXPORT = process.env.NEXT_PUBLIC_STATIC === "1";
 
 type AiState = {
-  state: "checking" | "ready" | "off" | "unreachable";
+  state: "checking" | "ready" | "off" | "unreachable" | "locked";
   model: string | null;
 };
 
@@ -26,6 +33,7 @@ const AI_STATUS_TEXT: Record<AiState["state"], string> = {
   ready: "AI siap",
   off: "AI belum dikonfigurasi — isi .env",
   unreachable: "Server AI tidak terjangkau",
+  locked: "Perlu kode akses",
 };
 
 interface ExamAiResponse {
@@ -158,43 +166,75 @@ export default function ContohUjian() {
   );
   const [essayResult, setEssayResult] = useState<EssayResult | null>(null);
   const [aiState, setAiState] = useState<AiState>({
-    state: IS_STATIC_EXPORT ? "off" : "checking",
+    state: IS_STATIC_EXPORT ? "off" : "locked",
     model: null,
   });
   const [generating, setGenerating] = useState(false);
   const [aiError, setAiError] = useState("");
+  const [accessCode, setAccessCode] = useState("");
+  const [accessError, setAccessError] = useState("");
+  const [checkingAccess, setCheckingAccess] = useState(false);
+
+  const checkStatus = useCallback(async (code: string) => {
+    setCheckingAccess(true);
+    setAiState({ state: "checking", model: null });
+    try {
+      const res = await fetch("/api/generate?action=status", {
+        headers: { Accept: "application/json", ...accessHeaders(code) },
+      });
+      let data: { configured?: unknown; model?: unknown; error?: unknown } | null =
+        null;
+      try {
+        data = (await res.json()) as {
+          configured?: unknown;
+          model?: unknown;
+          error?: unknown;
+        };
+      } catch {
+        data = null;
+      }
+      if (res.status === 401) {
+        storeAccessCode("");
+        setAccessCode("");
+        setAccessError(ACCESS_ERROR_MESSAGE);
+        setAiState({ state: "locked", model: null });
+        return;
+      }
+      if (!res.ok) {
+        const message =
+          data && typeof data.error === "string"
+            ? data.error
+            : `Status AI gagal (${res.status}).`;
+        setAccessError(message);
+        setAiState({ state: "unreachable", model: null });
+        return;
+      }
+      setAccessError("");
+      setAiState(
+        data?.configured === true
+          ? {
+              state: "ready",
+              model: typeof data.model === "string" ? data.model : null,
+            }
+          : { state: "off", model: null }
+      );
+    } catch {
+      setAiState({ state: "unreachable", model: null });
+    } finally {
+      setCheckingAccess(false);
+    }
+  }, []);
 
   useEffect(() => {
     if (IS_STATIC_EXPORT) return;
-    let cancelled = false;
-    async function checkStatus() {
-      try {
-        const res = await fetch("/api/generate?action=status", {
-          headers: { Accept: "application/json" },
-        });
-        if (!res.ok) throw new Error("status");
-        const data = (await res.json()) as {
-          configured?: unknown;
-          model?: unknown;
-        };
-        if (cancelled) return;
-        setAiState(
-          data.configured === true
-            ? {
-                state: "ready",
-                model: typeof data.model === "string" ? data.model : null,
-              }
-            : { state: "off", model: null }
-        );
-      } catch {
-        if (!cancelled) setAiState({ state: "unreachable", model: null });
-      }
+    const stored = readStoredAccessCode();
+    if (!stored) {
+      setAiState({ state: "locked", model: null });
+      return;
     }
-    void checkStatus();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+    setAccessCode(stored);
+    void checkStatus(stored);
+  }, [checkStatus]);
 
   const pick = (partId: ExamPartId, no: number, value: ExamChoice) => {
     setAnswers((prev) => ({ ...prev, [keyOf(partId, no)]: value }));
@@ -234,14 +274,33 @@ export default function ContohUjian() {
     resetAnswers(FIXED_EXAM.essay);
   };
 
+  const submitAccessCode = () => {
+    const code = accessCode.trim();
+    if (!code) {
+      setAccessError("Masukkan kode akses.");
+      return;
+    }
+    storeAccessCode(code);
+    setAccessCode(code);
+    void checkStatus(code);
+  };
+
   const generate = async () => {
     if (IS_STATIC_EXPORT || generating) return;
+    const code = accessCode.trim();
+    if (!code) {
+      setAccessError("Masukkan kode akses untuk memakai Soal AI.");
+      return;
+    }
     setGenerating(true);
     setAiError("");
     try {
       const res = await fetch("/api/generate", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...accessHeaders(code),
+        },
         body: JSON.stringify({ mode: "exam" }),
       });
       let data: ExamAiResponse | null = null;
@@ -249,6 +308,12 @@ export default function ContohUjian() {
         data = (await res.json()) as ExamAiResponse;
       } catch {
         data = null;
+      }
+      if (res.status === 401) {
+        storeAccessCode("");
+        setAccessCode("");
+        setAccessError(ACCESS_ERROR_MESSAGE);
+        return;
       }
       if (!res.ok || !data || data.ok !== true || !isExamSet(data.set)) {
         const message =
@@ -260,6 +325,7 @@ export default function ContohUjian() {
       const set = data.set;
       setPack(set);
       setSource("ai");
+      setAccessError("");
       setAiState({
         state: "ready",
         model: typeof data.model === "string" ? data.model : null,
@@ -363,6 +429,20 @@ export default function ContohUjian() {
             </div>
             <span className="exam-progress">{aiStatusText}</span>
           </div>
+        )}
+
+        {!IS_STATIC_EXPORT && (
+          <AccessCodeForm
+            value={accessCode}
+            error={accessError}
+            busy={checkingAccess}
+            onChange={(value) => {
+              setAccessCode(value);
+              setAccessError("");
+            }}
+            onSubmit={submitAccessCode}
+            note="Kode akses harian dari guru/admin, berlaku sampai tengah malam WIB."
+          />
         )}
 
         {generating && (

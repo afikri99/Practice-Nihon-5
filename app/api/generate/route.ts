@@ -1,6 +1,11 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { containsKatakana, withRomaji } from "@/lib/japanese";
 import {
+  recordAccessSuccess,
+  verifyAccess,
+  type AccessDecision,
+} from "@/lib/access";
+import {
   buildExamPartPrompt,
   examPartMeta,
   normalizeChoicePart,
@@ -46,10 +51,41 @@ function readConfig() {
   return { url, key, model, configured };
 }
 
-function json(payload: Record<string, unknown>, status = 200) {
+function json(
+  payload: Record<string, unknown>,
+  status = 200,
+  extraHeaders: Record<string, string> = {}
+) {
   return NextResponse.json(payload, {
     status,
-    headers: { "Cache-Control": "no-store" },
+    headers: { "Cache-Control": "no-store", ...extraHeaders },
+  });
+}
+
+function clientIp(request: NextRequest): string {
+  const forwarded = request.headers.get("x-forwarded-for");
+  if (forwarded) {
+    const first = forwarded.split(",")[0]?.trim();
+    if (first) return first;
+  }
+  return request.headers.get("x-real-ip")?.trim() || "local";
+}
+
+type AccessFailure = Extract<AccessDecision, { ok: false }>;
+
+function accessError(decision: AccessFailure) {
+  const headers: Record<string, string> = {};
+  if (decision.retryAfter) {
+    headers["Retry-After"] = String(decision.retryAfter);
+  }
+  return json({ ok: false, error: decision.error }, decision.status, headers);
+}
+
+function guard(request: NextRequest, checkSuccessQuota: boolean) {
+  return verifyAccess({
+    headers: request.headers,
+    ip: clientIp(request),
+    checkSuccessQuota,
   });
 }
 
@@ -357,9 +393,17 @@ async function generateExam(config: {
 }
 
 export async function GET(request: NextRequest) {
+  const access = guard(request, false);
+  if (!access.ok) return accessError(access);
+
   if (request.nextUrl.searchParams.get("action") === "status") {
     const { configured, model } = readConfig();
-    return json({ ok: true, configured, model: configured ? model : null });
+    return json({
+      ok: true,
+      configured,
+      model: configured ? model : null,
+      accessRequired: true,
+    });
   }
   return json(
     {
@@ -371,6 +415,9 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  const access = guard(request, true);
+  if (!access.ok) return accessError(access);
+
   const config = readConfig();
   if (!config.configured) {
     return json(
@@ -411,7 +458,9 @@ export async function POST(request: NextRequest) {
   const count = Math.min(20, Math.max(1, rawCount));
 
   if (mode === "exam") {
-    return generateExam(config);
+    const response = await generateExam(config);
+    if (response.status === 200) recordAccessSuccess(access.codeKey);
+    return response;
   }
 
   const modeRule =
@@ -540,6 +589,7 @@ Nilai "answer" harus sama persis dengan salah satu string di "options".`;
     );
   }
 
+  recordAccessSuccess(access.codeKey);
   return json({ ok: true, model: config.model, questions });
 }
 

@@ -173,6 +173,15 @@ table.kana{width:100%;max-width:calc(var(--cols,5)*6.4rem)}
 .exam-source-note{margin:0 0 14px;padding:8px 12px;border-left:4px solid var(--jade-d);border-radius:8px;background:var(--ai-soft);font-size:.88rem;color:var(--muted)}
 .exam-source-badge{margin:0 0 8px;font:600 .78rem/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--muted);letter-spacing:.01em}
 .exam-source-badge strong{color:var(--ai)}
+.access-code{margin:0 0 14px;padding:12px;border:1px solid var(--jade);border-radius:10px;background:var(--paper)}
+.access-code label{display:block;margin:0 0 6px;font:600 .85rem/1.3 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--ai)}
+.access-code-row{display:flex;flex-wrap:wrap;gap:8px}
+.access-code-row input{flex:1 1 10rem;min-width:0;padding:10px 12px;border:1px solid var(--jade-d);border-radius:8px;background:var(--paper);color:var(--ink);font:600 .95rem/1.4 ui-monospace,SFMono-Regular,Consolas,monospace;letter-spacing:.08em;min-height:44px}
+.access-code-row input:focus-visible{outline:3px solid var(--ai);outline-offset:2px;border-color:var(--ai)}
+.access-code-row input:disabled{opacity:.6}
+.access-code-error{margin:8px 0 0;color:var(--err);font-size:.88rem}
+.access-code-note{margin:6px 0 0;color:var(--muted);font-size:.82rem}
+@media (max-width:520px){.access-code-row .btn{flex:1 1 100%}}
 .exam-score-inline{font:700 .92rem/1.3 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--ai)}
 .exam-essay .exam-label{display:block;margin:0 0 6px;font:600 .86rem/1.3 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--ai)}
 .exam-textarea{width:100%;padding:11px 12px;border:1px solid var(--jade-d);border-radius:10px;background:var(--paper);color:var(--ink);font:1rem/1.5 "JP Serif",system-ui,sans-serif;min-height:64px;resize:vertical}

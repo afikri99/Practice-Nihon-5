@@ -1,15 +1,23 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import AccessCodeForm from "@/components/AccessCodeForm";
+import {
+  ACCESS_ERROR_MESSAGE,
+  accessHeaders,
+  readStoredAccessCode,
+  storeAccessCode,
+} from "@/lib/accessClient";
 import { containsKatakana, withRomaji } from "@/lib/japanese";
 import { makeKanaQuestions, makeVocabQuestions } from "@/lib/quizData";
 import type { Question, QuizMode } from "@/lib/quizTypes";
 
 type Phase = "idle" | "loading" | "error" | "playing" | "result";
 
-type AiState =
-  | { state: "checking" | "off" | "unreachable"; model: null }
-  | { state: "ready"; model: string | null };
+type AiState = {
+  state: "checking" | "ready" | "off" | "unreachable" | "locked";
+  model: string | null;
+};
 
 const IS_STATIC_EXPORT = process.env.NEXT_PUBLIC_STATIC === "1";
 
@@ -24,7 +32,7 @@ const MODES = (
 const START_TEXT: Record<QuizMode, string> = {
   hiragana: "Mode huruf: tebak cara membaca huruf hiragana yang muncul.",
   vocab: "Mode kosakata: tebak arti kata N5 yang muncul.",
-  ai: "Mode soal AI: AI membuat 10 soal campuran (huruf & kosakata) sesuai konfigurasi .env.",
+  ai: "Mode soal AI: masukkan kode akses harian, lalu AI membuat 10 soal campuran (huruf & kosakata).",
 };
 
 const AI_STATUS_TEXT: Record<AiState["state"], string> = {
@@ -32,6 +40,7 @@ const AI_STATUS_TEXT: Record<AiState["state"], string> = {
   ready: "AI siap",
   off: "AI belum dikonfigurasi — isi .env",
   unreachable: "Server AI tidak terjangkau",
+  locked: "Perlu kode akses",
 };
 
 interface AiQuestionRaw {
@@ -59,41 +68,70 @@ export default function Latihan() {
   const [selected, setSelected] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [aiState, setAiState] = useState<AiState>({ state: "checking", model: null });
+  const [accessCode, setAccessCode] = useState("");
+  const [accessError, setAccessError] = useState("");
+  const [checkingAccess, setCheckingAccess] = useState(false);
 
   const requestIdRef = useRef(0);
   const optionsRef = useRef<HTMLDivElement>(null);
   const nextBtnRef = useRef<HTMLButtonElement>(null);
   const restartBtnRef = useRef<HTMLButtonElement>(null);
 
+  const checkStatus = useCallback(async (code: string) => {
+    setCheckingAccess(true);
+    setAiState({ state: "checking", model: null });
+    try {
+      const res = await fetch("/api/generate?action=status", {
+        headers: { Accept: "application/json", ...accessHeaders(code) },
+      });
+      let data: AiResponse | null = null;
+      try {
+        data = (await res.json()) as AiResponse;
+      } catch {
+        data = null;
+      }
+      if (res.status === 401) {
+        storeAccessCode("");
+        setAccessCode("");
+        setAccessError(ACCESS_ERROR_MESSAGE);
+        setAiState({ state: "locked", model: null });
+        return;
+      }
+      if (!res.ok) {
+        const message =
+          data && typeof data.error === "string"
+            ? data.error
+            : `Status AI gagal (${res.status}).`;
+        setAccessError(message);
+        setAiState({ state: "unreachable", model: null });
+        return;
+      }
+      setAccessError("");
+      if (data?.configured === true) {
+        setAiState({
+          state: "ready",
+          model: typeof data.model === "string" ? data.model : null,
+        });
+      } else {
+        setAiState({ state: "off", model: null });
+      }
+    } catch {
+      setAiState({ state: "unreachable", model: null });
+    } finally {
+      setCheckingAccess(false);
+    }
+  }, []);
+
   useEffect(() => {
     if (IS_STATIC_EXPORT) return;
-
-    let cancelled = false;
-    async function checkStatus() {
-      try {
-        const res = await fetch("/api/generate?action=status", {
-          headers: { Accept: "application/json" },
-        });
-        if (!res.ok) throw new Error("status");
-        const data = (await res.json()) as AiResponse;
-        if (cancelled) return;
-        if (data.configured === true) {
-          setAiState({
-            state: "ready",
-            model: typeof data.model === "string" ? data.model : null,
-          });
-        } else {
-          setAiState({ state: "off", model: null });
-        }
-      } catch {
-        if (!cancelled) setAiState({ state: "unreachable", model: null });
-      }
+    const stored = readStoredAccessCode();
+    if (!stored) {
+      setAiState({ state: "locked", model: null });
+      return;
     }
-    void checkStatus();
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+    setAccessCode(stored);
+    void checkStatus(stored);
+  }, [checkStatus]);
 
   useEffect(() => {
     return () => {
@@ -129,6 +167,17 @@ export default function Latihan() {
     setError("");
   };
 
+  const submitAccessCode = () => {
+    const code = accessCode.trim();
+    if (!code) {
+      setAccessError("Masukkan kode akses.");
+      return;
+    }
+    storeAccessCode(code);
+    setAccessCode(code);
+    void checkStatus(code);
+  };
+
   const startLocal = useCallback((localMode: "hiragana" | "vocab") => {
     const list =
       localMode === "vocab" ? makeVocabQuestions(10) : makeKanaQuestions(10);
@@ -147,13 +196,21 @@ export default function Latihan() {
 
   const startAi = async () => {
     if (IS_STATIC_EXPORT) return;
+    const code = accessCode.trim();
+    if (!code) {
+      setAccessError("Masukkan kode akses untuk memakai Soal AI.");
+      return;
+    }
 
     const requestId = ++requestIdRef.current;
     setPhase("loading");
     try {
       const res = await fetch("/api/generate", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...accessHeaders(code),
+        },
         body: JSON.stringify({ mode: "mixed", count: 10 }),
       });
       let data: AiResponse | null = null;
@@ -163,6 +220,13 @@ export default function Latihan() {
         data = null;
       }
       if (requestId !== requestIdRef.current) return;
+      if (res.status === 401) {
+        storeAccessCode("");
+        setAccessCode("");
+        setAccessError(ACCESS_ERROR_MESSAGE);
+        setPhase("idle");
+        return;
+      }
       if (
         !res.ok ||
         !data ||
@@ -217,6 +281,7 @@ export default function Latihan() {
         state: "ready",
         model: typeof data.model === "string" ? data.model : null,
       });
+      setAccessError("");
       setQuestions(list);
       setIndex(0);
       setScore(0);
@@ -323,6 +388,20 @@ export default function Latihan() {
             </span>
           )}
         </div>
+
+        {mode === "ai" && !IS_STATIC_EXPORT && (
+          <AccessCodeForm
+            value={accessCode}
+            error={accessError}
+            busy={checkingAccess}
+            onChange={(value) => {
+              setAccessCode(value);
+              setAccessError("");
+            }}
+            onSubmit={submitAccessCode}
+            note="Kode akses harian dari guru/admin, berlaku sampai tengah malam WIB."
+          />
+        )}
 
         {phase === "idle" && (
           <div className="quiz-start">
